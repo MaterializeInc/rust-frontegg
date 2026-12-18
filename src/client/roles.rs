@@ -13,9 +13,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;
+
+use crate::client::Client;
+use crate::error::Error;
+
+const ROLE_PATH: [&str; 4] = ["identity", "resources", "roles", "v1"];
 
 /// A Frontegg role.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -61,4 +67,13 @@ pub struct Permission {
     /// The time at which the permission was updated.
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
+}
+
+impl Client {
+    /// Lists all roles in the workspace.
+    pub async fn list_roles(&self) -> Result<Vec<Role>, Error> {
+        let req = self.build_request(Method::GET, ROLE_PATH);
+        let res = self.send_request(req).await?;
+        Ok(res)
+    }
 }

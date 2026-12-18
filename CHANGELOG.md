@@ -9,6 +9,10 @@ Versioning].
 
 ## [Unreleased] <!-- #release:date -->
 
+* Add the `Client::list_roles` method to list the roles in the workspace.
+* Add the `Client::assign_user_roles` method to assign roles to a user in a
+  tenant.
+
 ## [0.9.0] - 2026-06-08
 
 * Default the TLS backend to rustls with the aws-lc-rs provider, which links no

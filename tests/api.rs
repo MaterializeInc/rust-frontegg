@@ -135,6 +135,196 @@ async fn test_retries_with_mock_server() {
         .await;
 }
 
+/// Tests the requests that the role methods send and the responses that they
+/// accept, using a mock server.
+#[test(tokio::test)]
+async fn test_roles_with_mock_server() {
+    let server = MockServer::start().await;
+    let client = Client::builder()
+        .with_vendor_endpoint(server.uri().parse().unwrap())
+        .build(ClientConfig {
+            client_id: "".into(),
+            secret_key: "".into(),
+        });
+    let mock = Mock::given(matchers::path("/auth/vendor"))
+        .and(matchers::method("POST"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_string("{\"token\":\"test\", \"expiresIn\":2687784526}"),
+        )
+        .named("auth");
+    server.register(mock).await;
+
+    let tenant_id = Uuid::new_v4();
+    let user_id = Uuid::new_v4();
+    let role_id = Uuid::new_v4();
+    let permission_id = Uuid::new_v4();
+
+    // `list_roles` reads the array of roles that the API returns.
+    let mock = Mock::given(matchers::method("GET"))
+        .and(matchers::path("/identity/resources/roles/v1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
+            "id": role_id,
+            "vendorId": Uuid::new_v4(),
+            "tenantId": null,
+            "key": "Admin",
+            "name": "Admin",
+            "description": null,
+            "isDefault": false,
+            "firstUserRole": true,
+            "level": 0,
+            "permissions": [permission_id],
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "updatedAt": "2026-01-01T00:00:00.000Z",
+        }])))
+        .expect(1)
+        .named("list roles");
+    server.register(mock).await;
+    let roles = client.list_roles().await.unwrap();
+    assert_eq!(roles.len(), 1);
+    assert_eq!(roles[0].id, role_id);
+    assert_eq!(roles[0].key, "Admin");
+    assert_eq!(roles[0].permission_ids, vec![permission_id]);
+
+    // `assign_user_roles` names the tenant in a header and the roles in the
+    // body, and does not depend on what the response describes.
+    let mock = Mock::given(matchers::method("POST"))
+        .and(matchers::path(format!(
+            "/identity/resources/users/v1/{user_id}/roles"
+        )))
+        .and(matchers::header(
+            "frontegg-tenant-id",
+            tenant_id.to_string().as_str(),
+        ))
+        .and(matchers::body_json(json!({ "roleIds": [role_id] })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+            "tenantId": tenant_id,
+            "userId": user_id,
+            "roles": [],
+        })))
+        .expect(1)
+        .named("assign roles");
+    server.register(mock).await;
+    client
+        .assign_user_roles(tenant_id, user_id, &[role_id])
+        .await
+        .unwrap();
+
+    // A failed assignment is reported to the caller and is not retried.
+    let unknown_user_id = Uuid::new_v4();
+    let mock = Mock::given(matchers::method("POST"))
+        .and(matchers::path(format!(
+            "/identity/resources/users/v1/{unknown_user_id}/roles"
+        )))
+        .respond_with(
+            ResponseTemplate::new(404).set_body_json(json!({ "errors": ["User not found"] })),
+        )
+        .expect(1)
+        .named("assign roles to unknown user");
+    server.register(mock).await;
+    let res = client
+        .assign_user_roles(tenant_id, unknown_user_id, &[role_id])
+        .await;
+    match res {
+        Err(Error::Api(ApiError { status_code, .. })) if status_code == StatusCode::NOT_FOUND => (),
+        _ => panic!("unexpected response: {res:?}"),
+    };
+}
+
+/// Tests listing roles and assigning them to a user.
+#[test(tokio::test)]
+async fn test_assign_user_roles() {
+    const EMAIL: &str = "frontegg-roles-test@example.com";
+
+    /// Returns the IDs of the roles that the user has in the tenant.
+    async fn role_ids(client: &Client, user_id: Uuid, tenant_id: Uuid) -> HashSet<Uuid> {
+        let user = client.get_user(user_id).await.unwrap();
+        user.tenants
+            .iter()
+            .filter(|binding| binding.tenant_id == tenant_id)
+            .flat_map(|binding| &binding.roles)
+            .map(|role| role.id)
+            .collect()
+    }
+
+    // Set up. Also delete the user that a failed run may have left behind.
+    let client = new_client();
+    delete_existing_tenants(&client).await;
+    let users: Vec<_> = client
+        .list_users(Default::default())
+        .try_collect()
+        .await
+        .unwrap();
+    for user in users.iter().filter(|u| u.email == EMAIL) {
+        info!(%user.id, "deleting existing user");
+        client.delete_user(user.id).await.unwrap();
+    }
+
+    let tenant_id = Uuid::new_v4();
+    client
+        .create_tenant(&TenantRequest {
+            id: tenant_id,
+            name: &format!("{TENANT_NAME_PREFIX} roles"),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let user = client
+        .create_user(&UserRequest {
+            tenant_id,
+            name: "roles user",
+            email: EMAIL,
+            skip_invite_email: true,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    // Pick roles that the user did not get when it was created.
+    let roles = client.list_roles().await.unwrap();
+    let initial = role_ids(&client, user.id, tenant_id).await;
+    let unassigned: Vec<_> = roles
+        .iter()
+        .map(|role| role.id)
+        .filter(|id| !initial.contains(id))
+        .collect();
+    let first = *unassigned
+        .first()
+        .expect("the test workspace needs a role that a new user does not get by default");
+
+    // Verify that an assigned role is added to the user's roles in the tenant.
+    client
+        .assign_user_roles(tenant_id, user.id, &[first])
+        .await
+        .unwrap();
+    let mut expected = initial.clone();
+    expected.insert(first);
+    assert_eq!(role_ids(&client, user.id, tenant_id).await, expected);
+
+    // Verify that assigning a role the user already has changes nothing.
+    client
+        .assign_user_roles(tenant_id, user.id, &[first])
+        .await
+        .unwrap();
+    assert_eq!(role_ids(&client, user.id, tenant_id).await, expected);
+
+    // Verify that a second role is added to the first and does not replace it.
+    if let Some(second) = unassigned.get(1) {
+        client
+            .assign_user_roles(tenant_id, user.id, &[*second])
+            .await
+            .unwrap();
+        expected.insert(*second);
+        assert_eq!(role_ids(&client, user.id, tenant_id).await, expected);
+    }
+    assert!(
+        expected.len() >= 2,
+        "the test workspace needs two roles to show that assigning one keeps another"
+    );
+
+    client.delete_user(user.id).await.unwrap();
+}
+
 /// Tests basic functionality of creating and retrieving tenants and users.
 #[test(tokio::test)]
 async fn test_tenants_and_users() {
