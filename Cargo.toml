@@ -11,6 +11,9 @@ repository = "https://github.com/MaterializeInc/rust-frontegg"
 version = "0.9.0"
 rust-version = "1.88.0"
 edition = "2021"
+# Prefer dependency versions that support `rust-version`, so that a
+# dependency raising its own minimum Rust version does not break the build.
+resolver = "3"
 
 [dependencies]
 async-stream = "0.3.6"
