@@ -1,0 +1,10 @@
+[changelog]
+# Changelog entries are written by hand under "Unreleased", in the pull
+# request that makes the change. release-plz only adds the heading for the
+# new version above them, and no list of commits.
+body = """
+## [{{ version }}]{%- if release_link -%}({{ release_link }}){% endif %} - {{ timestamp | date(format="%Y-%m-%d") }}
+"""
+# Keep the line break after the heading, so that a blank line separates it
+# from the entries.
+trim = false

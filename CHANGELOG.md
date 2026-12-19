@@ -5,9 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog], and this project adheres to [Semantic
 Versioning].
 
-<!-- #release:next-header -->
-
-## [Unreleased] <!-- #release:date -->
+## Unreleased
 
 ## [0.9.1] - 2026-12-19
 
@@ -74,8 +72,6 @@ Versioning].
 
 Initial release.
 
-<!-- #release:next-url -->
-[Unreleased]: https://github.com/MaterializeInc/rust-frontegg/compare/v0.9.1...HEAD
 [0.9.1]: https://github.com/MaterializeInc/rust-frontegg/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/MaterializeInc/rust-frontegg/compare/v0.6.0...v0.9.0
 [0.6.0]: https://github.com/MaterializeInc/rust-frontegg/compare/v0.5.0...v0.6.0
