@@ -9,6 +9,8 @@ Versioning].
 
 ## [Unreleased] <!-- #release:date -->
 
+## [0.9.1] - 2026-12-19
+
 * Add the `Client::list_roles` method to list the roles in the workspace.
 * Add the `Client::assign_user_roles` method to assign roles to a user in a
   tenant.
@@ -73,7 +75,8 @@ Versioning].
 Initial release.
 
 <!-- #release:next-url -->
-[Unreleased]: https://github.com/MaterializeInc/rust-frontegg/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/MaterializeInc/rust-frontegg/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/MaterializeInc/rust-frontegg/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/MaterializeInc/rust-frontegg/compare/v0.6.0...v0.9.0
 [0.6.0]: https://github.com/MaterializeInc/rust-frontegg/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/MaterializeInc/rust-frontegg/compare/v0.4.0...v0.5.0
