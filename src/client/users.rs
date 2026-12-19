@@ -17,6 +17,7 @@ use crate::util::RequestBuilderExt;
 use async_stream::try_stream;
 use futures_core::stream::Stream;
 use reqwest::Method;
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -125,6 +126,13 @@ pub struct UserRequest<'a> {
     pub metadata: serde_json::Value,
     /// Whether to skip sending an invitation email to the user.
     pub skip_invite_email: bool,
+}
+
+/// The body of the [`Client::assign_user_roles`] request.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AssignUserRolesRequest<'a> {
+    role_ids: &'a [Uuid],
 }
 
 /// The subset of a [`User`] returned by [`Client::create_user`].
@@ -328,6 +336,28 @@ impl Client {
         let req = self.build_request(Method::GET, VENDOR_USER_PATH.chain_one(id));
         let res = self.send_request(req).await?;
         Ok(res)
+    }
+
+    /// Assigns roles to a user in a tenant.
+    ///
+    /// The roles are added to the roles that the user already has in the
+    /// tenant. Assigning a role that the user already has is not an error.
+    pub async fn assign_user_roles(
+        &self,
+        tenant_id: Uuid,
+        user_id: Uuid,
+        role_ids: &[Uuid],
+    ) -> Result<(), Error> {
+        let req = self.build_request(
+            Method::POST,
+            USER_PATH.chain_one(user_id).chain_one("roles"),
+        );
+        let req = req.tenant(tenant_id);
+        let req = req.json(&AssignUserRolesRequest { role_ids });
+        // The response describes the assignment. Callers that need the
+        // user's roles should fetch the user.
+        let _: IgnoredAny = self.send_request(req).await?;
+        Ok(())
     }
 
     /// Deletes a user by ID.
